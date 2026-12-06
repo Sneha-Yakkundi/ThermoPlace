@@ -19,6 +19,7 @@ class QLearningConfig:
     utilization_weight: float = 0.30
     balance_weight: float = 0.20
     fragmentation_weight: float = 0.20
+    consolidation_weight: float = 0.0
 
     warm_temperature_c: float = 28.0
     hot_temperature_c: float = 32.0
@@ -51,6 +52,7 @@ class QLearningConfig:
             "Utilization weight": self.utilization_weight,
             "Balance weight": self.balance_weight,
             "Fragmentation weight": self.fragmentation_weight,
+            "Consolidation weight": self.consolidation_weight,
         }
 
         for name, value in weights.items():
@@ -275,6 +277,10 @@ class QLearningScheduler:
             candidate_server_absolute_temperature_bucket,
             candidate_vcpu_allocation_bucket,
             candidate_memory_allocation_bucket,
+            int(
+                candidate_server is not None
+                and bool(candidate_server.vms)
+            ),
         )
 
 
@@ -318,6 +324,7 @@ class QLearningScheduler:
                 state_values.get(server.server_id, 0.0),
                 -server.temperature_c,
                 -rack_temperature,
+                bool(server.vms),
                 -server.cpu_utilization,
                 -server.memory_utilization,
             )

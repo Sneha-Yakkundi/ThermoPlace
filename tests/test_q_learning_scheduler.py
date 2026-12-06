@@ -91,7 +91,7 @@ def test_different_vm_requirements_produce_different_states():
     small_state = scheduler.state(small_vm, servers)
     large_state = scheduler.state(large_vm, servers)
 
-    assert len(small_state) == 13
+    assert len(small_state) == 14
     assert small_state != large_state
 
 def test_hotter_server_receives_worse_reward():
@@ -437,8 +437,8 @@ def test_candidate_server_allocation_changes_state():
         vm, [allocated_server], candidate_server=allocated_server
     )
 
-    assert len(empty_state) == 13
-    assert len(allocated_state) == 13
+    assert len(empty_state) == 14
+    assert len(allocated_state) == 14
     assert empty_state != allocated_state
     assert empty_state[11] == 0
     assert empty_state[12] == 0
@@ -558,6 +558,7 @@ def test_negative_fragmentation_weight_is_rejected():
         ("utilization_weight", -0.1),
         ("balance_weight", -0.1),
         ("fragmentation_weight", -0.1),
+        ("consolidation_weight", -0.1),
     ],
 )
 def test_rejects_invalid_q_learning_parameters(field, value):
@@ -576,6 +577,7 @@ def test_rejects_invalid_q_learning_parameters(field, value):
         ("utilization_weight", float("nan")),
         ("balance_weight", float("-inf")),
         ("fragmentation_weight", float("inf")),
+        ("consolidation_weight", float("inf")),
     ],
 )
 def test_rejects_non_finite_q_learning_parameters(field, value):
@@ -594,3 +596,136 @@ def test_rejects_non_finite_q_learning_parameters(field, value):
 def test_rejects_non_finite_temperature_thresholds(field, value):
     with pytest.raises(ValueError):
         QLearningConfig(**{field: value})
+
+
+def test_consolidation_weight_defaults_to_zero():
+    assert QLearningConfig().consolidation_weight == 0.0
+
+
+def test_scheduler_prefers_active_server_when_thermal_conditions_tie():
+    servers = make_servers()
+    scheduler = QLearningScheduler(seed=42)
+
+    existing_vm = VM(
+        "existing-vm",
+        vcpus=2,
+        memory_gb=4,
+        cpu_utilization=20,
+    )
+    assert servers[0].place_vm(existing_vm)
+
+    new_vm = VM(
+        "new-vm",
+        vcpus=2,
+        memory_gb=4,
+        cpu_utilization=20,
+    )
+
+    selected = scheduler.choose_server(
+        new_vm,
+        servers,
+        explore=False,
+    )
+
+    assert selected is servers[0]
+
+
+def test_scheduler_prefers_cooler_server_over_active_server():
+    servers = make_servers()
+    scheduler = QLearningScheduler(seed=42)
+
+    hot_server = servers[0]
+    cool_server = servers[1]
+
+    hot_server.temperature_c = 34.0
+    cool_server.temperature_c = 29.0
+
+    existing_vm = VM(
+        "existing-vm",
+        vcpus=2,
+        memory_gb=4,
+        cpu_utilization=20,
+    )
+    assert hot_server.place_vm(existing_vm)
+
+    new_vm = VM(
+        "new-vm",
+        vcpus=2,
+        memory_gb=4,
+        cpu_utilization=20,
+    )
+
+    selected = scheduler.choose_server(
+        new_vm,
+        servers,
+        explore=False,
+    )
+
+    assert selected is cool_server
+
+
+def test_state_tracks_candidate_server_active_status():
+    scheduler = QLearningScheduler()
+    servers = make_servers()
+    vm = VM("state-vm", vcpus=2, memory_gb=4)
+
+    # No candidate server: feature defaults to zero.
+    state_without_candidate = scheduler.state(vm, servers)
+    assert state_without_candidate[13] == 0
+
+    # An empty candidate server produces zero.
+    empty_candidate_state = scheduler.state(
+        vm,
+        servers,
+        candidate_server=servers[0],
+    )
+    assert empty_candidate_state[13] == 0
+
+    # An active candidate server produces one.
+    assert servers[0].place_vm(
+        VM("existing-1", vcpus=2, memory_gb=4)
+    )
+
+    active_candidate_state = scheduler.state(
+        vm,
+        servers,
+        candidate_server=servers[0],
+    )
+    assert active_candidate_state[13] == 1
+
+    # A different, empty candidate still produces zero.
+    other_candidate_state = scheduler.state(
+        vm,
+        servers,
+        candidate_server=servers[1],
+    )
+    assert other_candidate_state[13] == 0
+
+
+def test_candidate_active_feature_is_independent_of_other_servers():
+    scheduler = QLearningScheduler()
+    servers = make_servers()
+    vm = VM("state-vm", vcpus=2, memory_gb=4)
+
+    assert servers[0].place_vm(
+        VM("existing-1", vcpus=2, memory_gb=4)
+    )
+
+    # Server 1 is empty, even though server 0 is active.
+    empty_candidate_state = scheduler.state(
+        vm,
+        servers,
+        candidate_server=servers[1],
+    )
+    assert empty_candidate_state[13] == 0
+
+    assert servers[1].place_vm(
+        VM("existing-2", vcpus=2, memory_gb=4)
+    )
+
+    active_candidate_state = scheduler.state(
+        vm,
+        servers,
+        candidate_server=servers[1],
+    )
+    assert active_candidate_state[13] == 1

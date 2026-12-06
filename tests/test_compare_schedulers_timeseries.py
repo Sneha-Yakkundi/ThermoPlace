@@ -18,7 +18,7 @@ def write_q_table(tmp_path, content):
 
 
 def valid_q_table():
-    state = ",".join(["0"] * 13)
+    state = ",".join(["0"] * 14)
     return {
         state: {
             "server-01": 1.25,
@@ -39,7 +39,7 @@ def test_load_valid_temporal_q_table(tmp_path):
         seed=42,
     )
 
-    state = tuple([0] * 13)
+    state = tuple([0] * 14)
 
     assert len(scheduler.q_table) == 1
     assert state in scheduler.q_table
@@ -91,7 +91,7 @@ def test_incompatible_state_dimensions_are_rejected(tmp_path):
 
 
 def test_empty_action_dictionary_is_rejected(tmp_path):
-    state = ",".join(["0"] * 13)
+    state = ",".join(["0"] * 14)
     q_table_file = write_q_table(
         tmp_path,
         json.dumps({state: {}}),
@@ -102,7 +102,7 @@ def test_empty_action_dictionary_is_rejected(tmp_path):
 
 
 def test_unknown_server_action_is_rejected(tmp_path):
-    state = ",".join(["0"] * 13)
+    state = ",".join(["0"] * 14)
     q_table_file = write_q_table(
         tmp_path,
         json.dumps({state: {"server-99": 1.0}}),
@@ -117,7 +117,7 @@ def test_unknown_server_action_is_rejected(tmp_path):
     [True, "1.5", float("nan"), float("inf"), float("-inf")],
 )
 def test_invalid_q_values_are_rejected(tmp_path, q_value):
-    state = ",".join(["0"] * 13)
+    state = ",".join(["0"] * 14)
     q_table_file = write_q_table(
         tmp_path,
         json.dumps({state: {"server-01": q_value}}),

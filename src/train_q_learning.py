@@ -105,6 +105,7 @@ def parse_arguments(argv=None):
     parser.add_argument("--utilization-weight", type=float, default=0.30)
     parser.add_argument("--balance-weight", type=float, default=0.20)
     parser.add_argument("--fragmentation-weight", type=float, default=0.20)
+    parser.add_argument("--consolidation-weight", type=float, default=0.0)
 
     parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
 
@@ -237,6 +238,9 @@ def train_episode(
 ) -> dict:
     """Run one episode using fresh VMs and fresh servers."""
 
+    if not original_vms:
+        raise ValueError("At least one VM is required.")
+
     infrastructure_config = (
         infrastructure_config
         if infrastructure_config is not None
@@ -301,6 +305,10 @@ def train_episode(
                 racks=racks,
             )
 
+            selected_server_was_unused = (
+                selected_server is not None and not selected_server.vms
+            )
+
             if selected_server is not None and selected_server.place_vm(vm):
                 placed_count += 1
 
@@ -315,6 +323,10 @@ def train_episode(
                     selected_server,
                     selected_rack,
                 )
+
+                # Penalize activating an additional server.
+                if selected_server_was_unused:
+                    current_reward -= scheduler.config.consolidation_weight
                 current_action = selected_server.server_id
                 current_state = candidate_states[
                     selected_server.server_id
@@ -391,6 +403,9 @@ def evaluate_scheduler(
 ) -> dict:
     """Evaluate the learned policy without exploration."""
 
+    if not original_vms:
+        raise ValueError("At least one VM is required.")
+
     infrastructure_config = (
         infrastructure_config
         if infrastructure_config is not None
@@ -460,6 +475,7 @@ def main(
     utilization_weight=0.30,
     balance_weight=0.20,
     fragmentation_weight=0.20,
+    consolidation_weight=0.0,
     output_dir=OUTPUT_DIR,
 ) -> None:
     """Train, save, and evaluate the Azure Q-Learning scheduler."""
@@ -481,6 +497,20 @@ def main(
         else INFRASTRUCTURE_CONFIG
     )
 
+    config = QLearningConfig(
+        learning_rate=learning_rate,
+        discount_factor=discount_factor,
+        epsilon=initial_epsilon,
+        temperature_weight=temperature_weight,
+        utilization_weight=utilization_weight,
+        balance_weight=balance_weight,
+        fragmentation_weight=fragmentation_weight,
+        consolidation_weight=consolidation_weight,
+        warm_temperature_c=infrastructure_config.warm_threshold_c,
+        hot_temperature_c=infrastructure_config.hot_threshold_c,
+        hotspot_temperature_c=infrastructure_config.hotspot_threshold_c,
+    )
+
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -492,18 +522,6 @@ def main(
         infrastructure_config=infrastructure_config,
     )
 
-    config = QLearningConfig(
-        learning_rate=learning_rate,
-        discount_factor=discount_factor,
-        epsilon=initial_epsilon,
-        temperature_weight=temperature_weight,
-        utilization_weight=utilization_weight,
-        balance_weight=balance_weight,
-        fragmentation_weight=fragmentation_weight,
-        warm_temperature_c=infrastructure_config.warm_threshold_c,
-        hot_temperature_c=infrastructure_config.hot_threshold_c,
-        hotspot_temperature_c=infrastructure_config.hotspot_threshold_c,
-    )
 
     scheduler = QLearningScheduler(config=config, seed=seed)
     episode_rng = random.Random(seed)
@@ -577,6 +595,7 @@ def main(
             "utilization_weight": utilization_weight,
             "balance_weight": balance_weight,
             "fragmentation_weight": fragmentation_weight,
+            "consolidation_weight": consolidation_weight,
         },
     }
 
@@ -629,6 +648,7 @@ def main_from_cli():
         utilization_weight=args.utilization_weight,
         balance_weight=args.balance_weight,
         fragmentation_weight=args.fragmentation_weight,
+        consolidation_weight=args.consolidation_weight,
         output_dir=args.output_dir,
     )
 

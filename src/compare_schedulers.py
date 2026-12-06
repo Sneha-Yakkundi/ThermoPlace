@@ -302,10 +302,45 @@ def calculate_metrics(
 
 
 
+def collect_server_details(
+    scheduler_name: str,
+    servers: list[Server],
+) -> list[dict]:
+    """Collect final resource allocation details for every server."""
+
+    details = []
+
+    for server in servers:
+        details.append({
+            "scheduler": scheduler_name,
+            "rack_id": server.rack_id,
+            "server_id": server.server_id,
+            "vm_count": len(server.vms),
+            "vm_ids": ";".join(vm.vm_id for vm in server.vms),
+            "allocated_vcpus": server.allocated_vcpus,
+            "remaining_vcpus": (
+                server.total_vcpus - server.allocated_vcpus
+            ),
+            "total_vcpus": server.total_vcpus,
+            "allocated_memory_gb": server.allocated_memory_gb,
+            "remaining_memory_gb": (
+                server.total_memory_gb - server.allocated_memory_gb
+            ),
+            "total_memory_gb": server.total_memory_gb,
+            "cpu_utilization_percent": server.cpu_utilization,
+            "memory_utilization_percent": server.memory_utilization,
+            "temperature_c": server.temperature_c,
+            "thermal_zone": server.thermal_zone,
+        })
+
+    return details
+
+
 def run_first_fit(
     vms: list[VM],
     infrastructure_config: InfrastructureConfig | None = None,
     pue: float = PUE,
+    server_details: list[dict] | None = None,
 ) -> dict:
     """Place VMs using First-Fit and advance the thermal model."""
 
@@ -341,6 +376,11 @@ def run_first_fit(
             hotspot_server_ids,
             rack_temperature_readings,
             config,
+        )
+
+    if server_details is not None:
+        server_details.extend(
+            collect_server_details("First-Fit", servers)
         )
 
     return calculate_metrics(
@@ -561,6 +601,7 @@ def run_q_learning(
     q_table_file: Path = Q_TABLE_FILE,
     seed: int = 42,
     pue: float = PUE,
+    server_details: list[dict] | None = None,
 ) -> dict:
     """Place VMs using a trained greedy Q-Learning scheduler."""
 
@@ -608,6 +649,11 @@ def run_q_learning(
             hotspot_server_ids,
             rack_temperature_readings,
             config,
+        )
+
+    if server_details is not None:
+        server_details.extend(
+            collect_server_details("Q-Learning", servers)
         )
 
     return calculate_metrics(
@@ -685,11 +731,14 @@ def main(
     print(f"PUE: {pue}")
     print(f"Q-table: {q_table_file}")
 
+    server_details = []
+
     results = [
         run_first_fit(
             vms,
             infrastructure_config=config,
             pue=pue,
+            server_details=server_details,
         ),
         run_q_learning(
             vms,
@@ -697,11 +746,16 @@ def main(
             q_table_file=q_table_file,
             seed=seed,
             pue=pue,
+            server_details=server_details,
         ),
     ]
 
     results_df = pd.DataFrame(results)
     results_df.to_csv(result_file, index=False)
+
+    server_details_file = output_dir / "server_utilization_details.csv"
+    server_details_df = pd.DataFrame(server_details)
+    server_details_df.to_csv(server_details_file, index=False)
 
     display_columns = [
         "scheduler",
@@ -731,6 +785,7 @@ def main(
     )
 
     print(f"\nResults saved to: {result_file}")
+    print(f"Server details saved to: {server_details_file}")
 
     return results_df
 
