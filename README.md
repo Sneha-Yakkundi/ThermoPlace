@@ -1,13 +1,13 @@
 ﻿# ThermoPlace — Thermal-Aware VM Scheduling Simulator
 
-ThermoPlace is a Python-based simulator for evaluating thermal-aware Virtual Machine (VM) placement in a multi-rack data centre.
+ThermoPlace is a Python-based simulator for evaluating thermal-aware Virtual Machine (VM) placement across a configurable, multi-rack data centre infrastructure.
 
 It compares two VM scheduling approaches:
 
 - **First-Fit:** Places each VM on the first server that satisfies the resource constraints.
 - **Tabular Q-Learning:** Uses a reinforcement-learning policy to select a feasible server while considering thermal conditions, resource utilization, and load balance.
 
-The project uses workload data derived from the Azure Public Dataset V2 and includes configurable infrastructure, server power states, thermal modelling, and energy estimation.
+The project uses workload data derived from **Azure Public Dataset V2** and includes configurable infrastructure, server power states, thermal modelling, energy estimation, and chronological workload simulation.
 
 ## Project Objectives
 
@@ -17,7 +17,7 @@ The project uses workload data derived from the Azure Public Dataset V2 and incl
 - Model server and rack temperature changes.
 - Estimate energy consumption using a reference server power model.
 - Evaluate scheduling behaviour over workload time snapshots.
-- Support configurable infrastructure and experiment parameters.
+- Support configurable workload sizes, infrastructure, and experiment parameters.
 
 ## Scheduling Approaches
 
@@ -27,22 +27,24 @@ First-Fit examines available servers in order and places a VM on the first serve
 
 ### Tabular Q-Learning
 
-The Q-Learning scheduler learns a placement policy using a state representation that includes resource utilization and thermal information. Its reward function considers thermal conditions, utilization, and load balance.
+The Q-Learning scheduler learns a placement policy using a state representation that includes resource utilization and thermal information.
 
-The implementation is experimental. Q-Learning is not assumed to outperform First-Fit; its performance must be evaluated using the simulation results.
+Its reward function considers thermal conditions, resource utilization, and load balance. The implementation is experimental: Q-Learning is not assumed to outperform First-Fit, and its performance must be evaluated using simulation results.
 
 ## Dataset
 
 The project uses workload data derived from **Azure Public Dataset V2**.
 
-Processed files included in this repository:
+Processed files included in the repository:
 
 - `data/processed/azure_cpu_sample.csv`
 - `data/processed/azure_workload.csv`
 
-The raw Azure dataset files are not included in the repository. Refer to the Azure Public Dataset documentation for information about the original data.
+The raw Azure dataset files are not included in this repository. Refer to the [Azure Public Dataset](https://github.com/Azure/AzurePublicDataset) for information about the original data.
 
 The processed workload contains VM resource information and CPU utilization observations used by the simulator.
+
+The number of VMs selected for an experiment can be configured, subject to the available processed workload and infrastructure capacity. Unsupported resource configurations are handled by the workload processing and validation logic.
 
 ## Infrastructure and Simulation
 
@@ -55,16 +57,25 @@ The infrastructure model supports configurable:
 - Warm, hot, and hotspot temperature thresholds.
 - Server heating and cooling parameters.
 - Rack-level thermal behaviour.
+- Thermal simulation intervals.
 
 The simulator also models server power states, including active, idle, starting, and off states.
 
-## Energy and Thermal Modelling Limitations
+## Energy and Thermal Modelling
 
-The energy model uses a reference server power curve based on Dell PowerEdge R770 SPECpower-style data. It is a modelling reference, not a measurement of Azure server power consumption.
+### Energy model
+
+The energy model uses a reference server power curve based on Dell PowerEdge R770 SPECpower-style data.
+
+This is a modelling reference, not a measurement of Azure server power consumption.
 
 Power Usage Effectiveness (PUE) values used in experiments are illustrative assumptions, not measured Azure data-centre values.
 
-The thermal model is simplified and has not been validated against physical server temperature measurements or a real data-centre cooling system. Simulated temperatures should therefore be interpreted as model outputs, not actual Azure temperatures.
+### Thermal model limitations
+
+The thermal model is simplified and has not been validated against physical server temperature measurements or a real data-centre cooling system.
+
+Simulated temperatures should therefore be interpreted as model outputs, not actual Azure temperatures.
 
 ## Project Structure
 
@@ -79,8 +90,15 @@ ThermoPlace/
 │   ├── infrastructure.py
 │   ├── simulator.py
 │   ├── q_learning_scheduler.py
+│   ├── train_q_learning.py
+│   ├── compare_schedulers.py
+│   ├── train_q_learning_timeseries.py
+│   ├── compare_schedulers_timeseries.py
 │   └── ...
 ├── tests/
+├── .github/
+│   └── workflows/
+│       └── tests.yml
 ├── .gitignore
 ├── pytest.ini
 ├── requirements.txt
@@ -89,17 +107,17 @@ ThermoPlace/
 
 ## Requirements
 
-- Python 3.10 or later
-- pip
+- Python 3.12 or Python 3.14 (versions verified for this project).- pip
+- Git
 
-Python 3.10+ is recommended. The project should be tested with the Python version used for your experiments.
+The project has been tested with Python 3.12 in GitHub Actions and Python 3.14 in the local development environment.
 
 ## Installation (Windows PowerShell)
 
 Clone the repository:
 
 ```powershell
-git clone <REPOSITORY_URL>
+git clone https://github.com/Sneha-Yakkundi/ThermoPlace.git
 cd ThermoPlace
 ```
 
@@ -125,25 +143,126 @@ Run the complete test suite from the project root:
 python -m pytest -q
 ```
 
-The tests cover the project models, infrastructure, scheduling algorithms, simulation behaviour, and experiment outputs.
+The test suite covers project models, infrastructure, scheduling algorithms, simulation behaviour, and other implemented functionality.
+
+GitHub Actions also runs the test suite automatically when changes are pushed to the repository.
 
 ## Running Experiments
 
-Experiment scripts are located in `src/`.
+Run all commands from the project root with the virtual environment activated.
 
-Run a script's help command, where supported, to inspect its available arguments:
+Use Python module execution (`python -m`) rather than running files directly from the `src` directory. This ensures that project imports resolve correctly.
+
+### 1. One-time VM placement experiment
+
+This workflow trains a Q-Learning policy and compares it with First-Fit using the workload selected for the experiment.
+
+**Step 1 — Train Q-Learning**
 
 ```powershell
-python src/<script_name>.py --help
+python -m src.train_q_learning
 ```
 
-Use the experiment scripts and their configured parameters to run the desired workload and scheduling comparisons. Check each script's configuration before running it.
+**Step 2 — Compare First-Fit and Q-Learning**
+
+```powershell
+python -m src.compare_schedulers
+```
+
+Generated files:
+
+- `outputs/q_learning_table.json`
+- `outputs/q_learning_training_history.csv`
+- `outputs/scheduler_comparison.csv`
+
+The comparison script loads the Q-table generated by the corresponding training script.
+
+### 2. Chronological Azure time-series experiment
+
+This workflow trains and evaluates the schedulers using chronological CPU utilization observations from the Azure-derived workload.
+
+**Step 1 — Train Q-Learning**
+
+```powershell
+python -m src.train_q_learning_timeseries
+```
+
+**Step 2 — Compare First-Fit and Q-Learning**
+
+```powershell
+python -m src.compare_schedulers_timeseries
+```
+
+Generated files:
+
+- `outputs/q_learning_timeseries_warm_table.json`
+- `outputs/q_learning_timeseries_warm_history.csv`
+- `outputs/scheduler_timeseries_warm_comparison.csv`
+- `outputs/scheduler_timeseries_warm_metrics.csv`
+
+The chronological workflow uses its own Q-table. Do not substitute the Q-table from the one-time experiment because the two workflows use different state representations.
+
+### 3. Configuring experiments
+
+The experiment scripts support command-line arguments for changing workload and infrastructure settings.
+
+For example, a one-time training experiment can be configured as follows:
+
+```powershell
+python -m src.train_q_learning --vms 100 --episodes 20 --servers 10 --racks 2 --server-vcpus 32 --server-memory 128 --seed 42
+```
+
+The corresponding comparison can use the same infrastructure settings:
+
+```powershell
+python -m src.compare_schedulers --vms 100 --servers 10 --racks 2 --server-vcpus 32 --server-memory 128 --seed 42
+```
+
+These values are example experiment settings, not fixed simulator limits.
+
+Other configurable parameters include:
+
+- Workload size and random seed.
+- Number of training episodes.
+- Server and rack configuration.
+- Server CPU and memory capacity.
+- Ambient and inlet temperatures.
+- Thermal thresholds and heating/cooling rates.
+- Q-Learning learning rate, discount factor, and exploration settings.
+- Reward weights.
+- PUE and output file locations.
+
+For the chronological workflow, timestamp ranges can also be configured.
+
+Inspect the available arguments for any experiment using:
+
+```powershell
+python -m src.train_q_learning --help
+python -m src.compare_schedulers --help
+python -m src.train_q_learning_timeseries --help
+python -m src.compare_schedulers_timeseries --help
+```
+
+**Important:** For a meaningful comparison, use matching workload, infrastructure, and timestamp settings during training and evaluation. Retrain the policy when changing settings that affect its state representation or compatibility. Each comparison should load the Q-table generated by its corresponding training workflow.
 
 ## Reproducibility
 
-Experiments may depend on configurable workload sizes, simulation intervals, infrastructure settings, and Q-Learning parameters.
+Experiments may depend on workload size, simulation intervals, infrastructure settings, and Q-Learning parameters.
 
-Where randomization is used, configure the random seed to make runs reproducible. Record the workload, infrastructure configuration, and algorithm parameters when comparing experiment results.
+Where randomization is used, configure the random seed to make runs reproducible.
+
+When reporting results, record:
+
+- Workload size and selected workload.
+- Random seed.
+- Number of racks and servers.
+- Server CPU and memory capacities.
+- Thermal parameters and simulation interval.
+- Q-Learning training parameters.
+- PUE assumption.
+- Generated result files.
+
+Use identical evaluation conditions when comparing scheduling algorithms.
 
 ## Limitations
 
@@ -151,7 +270,9 @@ Where randomization is used, configure the random seed to make runs reproducible
 - The thermal model is simplified and is not validated against physical temperature measurements.
 - The server power curve is a reference model, not Azure telemetry.
 - PUE values are illustrative assumptions.
+- The Q-Learning implementation is experimental.
 - A scheduling algorithm's effectiveness must be established from experimental results; no algorithm is assumed to be universally superior.
+- Simulation results depend on the selected workload, infrastructure configuration, and modelling assumptions.
 
 ## License
 
