@@ -1,7 +1,7 @@
 
 import pytest
 
-from src.models import VM, Server
+from src.models import VM, Server, Rack
 
 
 def make_vm(created_at=100, deleted_at=500):
@@ -77,3 +77,71 @@ def test_removing_nonexistent_vm_returns_false():
     server = Server("server-1", "rack-1")
 
     assert not server.remove_vm("unknown-vm")
+
+
+# Non-finite numeric validation regression tests
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        (field, value)
+        for field in ("vcpus", "memory_gb", "cpu_utilization")
+        for value in (float("nan"), float("inf"), float("-inf"))
+    ],
+)
+def test_vm_rejects_nonfinite_numeric_values(field, value):
+    kwargs = {
+        "vcpus": 2,
+        "memory_gb": 4,
+        "cpu_utilization": 50,
+    }
+    kwargs[field] = value
+
+    with pytest.raises(ValueError):
+        VM("vm-invalid", **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        (field, value)
+        for field in ("created_at", "deleted_at")
+        for value in (float("nan"), float("inf"), float("-inf"))
+    ],
+)
+def test_vm_rejects_nonfinite_lifecycle_timestamps(field, value):
+    with pytest.raises(ValueError):
+        VM("vm-invalid", 2, 4, 50, **{field: value})
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        (field, value)
+        for field in (
+            "total_vcpus",
+            "total_memory_gb",
+            "ambient_temperature_c",
+            "temperature_c",
+            "warm_threshold_c",
+            "hot_threshold_c",
+        )
+        for value in (float("nan"), float("inf"), float("-inf"))
+    ],
+)
+def test_server_rejects_nonfinite_numeric_values(field, value):
+    with pytest.raises(ValueError):
+        Server("server-invalid", "rack-1", **{field: value})
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        (field, value)
+        for field in ("ambient_temperature_c", "inlet_temperature_c")
+        for value in (float("nan"), float("inf"), float("-inf"))
+    ],
+)
+def test_rack_rejects_nonfinite_temperatures(field, value):
+    with pytest.raises(ValueError):
+        Rack("rack-invalid", **{field: value})

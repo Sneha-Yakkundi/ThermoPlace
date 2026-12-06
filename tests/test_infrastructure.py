@@ -348,3 +348,66 @@ def test_infrastructure_summary_reports_capacity(capsys):
     assert "Number of servers: 5" in output
     assert "Total vCPU capacity: 240" in output
     assert "Total memory capacity: 960.0 GB" in output
+
+
+# Non-finite infrastructure validation regression tests
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        (field, value)
+        for field in (
+            "server_vcpus",
+            "server_memory_gb",
+            "warm_threshold_c",
+            "hot_threshold_c",
+            "hotspot_threshold_c",
+            "server_heat_gain_c",
+            "server_cooling_rate",
+            "rack_heat_gain_c",
+            "rack_cooling_rate",
+            "thermal_step_minutes",
+        )
+        for value in (float("nan"), float("inf"), float("-inf"))
+    ],
+)
+def test_configuration_rejects_nonfinite_scalar_values(field, value):
+    with pytest.raises(ValueError, match="must be finite"):
+        InfrastructureConfig(**{field: value})
+
+
+@pytest.mark.parametrize(
+    ("field", "temperatures"),
+    [
+        (field, temperatures)
+        for field in (
+            "rack_ambient_temperatures_c",
+            "rack_inlet_temperatures_c",
+        )
+        for temperatures in (
+            (25.0, float("nan")),
+            (25.0, float("inf")),
+            (25.0, float("-inf")),
+        )
+    ],
+)
+def test_configuration_rejects_nonfinite_rack_temperatures(
+    field, temperatures
+):
+    with pytest.raises(ValueError, match="must all be finite"):
+        InfrastructureConfig(**{field: temperatures})
+
+
+@pytest.mark.parametrize(
+    "invalid_count",
+    [
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+    ],
+)
+def test_configuration_rejects_nonfinite_server_counts(invalid_count):
+    with pytest.raises(ValueError, match="must be finite"):
+        InfrastructureConfig(
+            servers_per_rack=(invalid_count, 5)
+        )

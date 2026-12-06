@@ -25,16 +25,29 @@ class VM:
     deleted_at: int | None = None
 
     def __post_init__(self) -> None:
-        if self.vcpus <= 0:
-            raise ValueError("VM vCPUs must be greater than zero.")
-        if self.memory_gb <= 0:
-            raise ValueError("VM memory must be greater than zero.")
-        if not 0.0 <= self.cpu_utilization <= 100.0:
-            raise ValueError("CPU utilization must be between 0 and 100.")
-        if self.created_at is not None and self.created_at < 0:
-            raise ValueError("VM creation timestamp cannot be negative.")
-        if self.deleted_at is not None and self.deleted_at < 0:
-            raise ValueError("VM deletion timestamp cannot be negative.")
+        if not math.isfinite(self.vcpus) or self.vcpus <= 0:
+            raise ValueError("VM vCPUs must be finite and greater than zero.")
+        if not math.isfinite(self.memory_gb) or self.memory_gb <= 0:
+            raise ValueError("VM memory must be finite and greater than zero.")
+        if (
+            not math.isfinite(self.cpu_utilization)
+            or not 0.0 <= self.cpu_utilization <= 100.0
+        ):
+            raise ValueError(
+                "CPU utilization must be finite and between 0 and 100."
+            )
+        if self.created_at is not None and (
+            not math.isfinite(self.created_at) or self.created_at < 0
+        ):
+            raise ValueError(
+                "VM creation timestamp must be finite and non-negative."
+            )
+        if self.deleted_at is not None and (
+            not math.isfinite(self.deleted_at) or self.deleted_at < 0
+        ):
+            raise ValueError(
+                "VM deletion timestamp must be finite and non-negative."
+            )
         if (
             self.created_at is not None
             and self.deleted_at is not None
@@ -72,6 +85,17 @@ class Server:
     power_state: ServerPowerState = ServerPowerState.IDLE
 
     def __post_init__(self) -> None:
+        numeric_values = (
+            self.total_vcpus,
+            self.total_memory_gb,
+            self.ambient_temperature_c,
+            self.temperature_c,
+            self.warm_threshold_c,
+            self.hot_threshold_c,
+        )
+        if not all(math.isfinite(value) for value in numeric_values):
+            raise ValueError("Server numeric values must all be finite.")
+
         if self.total_vcpus <= 0 or self.total_memory_gb <= 0:
             raise ValueError("Server capacities must be positive.")
         if self.temperature_c < self.ambient_temperature_c:
@@ -294,6 +318,10 @@ class Rack:
     inlet_temperature_c: float = 25.0
 
     def __post_init__(self) -> None:
+        if not math.isfinite(self.ambient_temperature_c):
+            raise ValueError("Rack ambient temperature must be finite.")
+        if not math.isfinite(self.inlet_temperature_c):
+            raise ValueError("Rack inlet temperature must be finite.")
         if self.inlet_temperature_c < self.ambient_temperature_c:
             raise ValueError(
                 "Rack inlet temperature cannot be below ambient temperature."

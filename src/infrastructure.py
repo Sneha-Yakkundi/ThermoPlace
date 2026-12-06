@@ -1,6 +1,7 @@
 
 """Shared infrastructure configuration and thermal progression."""
 
+import math
 from dataclasses import dataclass
 
 from src.models import Rack, Server, ServerPowerState
@@ -41,8 +42,29 @@ class InfrastructureConfig:
                (25.0,) * rack_count,
             )
 
+        scalar_values = (
+            self.server_vcpus,
+            self.server_memory_gb,
+            self.warm_threshold_c,
+            self.hot_threshold_c,
+            self.hotspot_threshold_c,
+            self.server_heat_gain_c,
+            self.server_cooling_rate,
+            self.rack_heat_gain_c,
+            self.rack_cooling_rate,
+            self.thermal_step_minutes,
+        )
+
+        if not all(math.isfinite(value) for value in scalar_values):
+            raise ValueError(
+                "Infrastructure numeric configuration values must be finite."
+            )
+
         if rack_count < 2:
             raise ValueError("At least two racks are required.")
+
+        if not all(math.isfinite(count) for count in self.servers_per_rack):
+            raise ValueError("Server counts per rack must be finite.")
 
         if any(count <= 0 for count in self.servers_per_rack):
             raise ValueError("Each rack must contain at least one server.")
@@ -52,6 +74,13 @@ class InfrastructureConfig:
 
         if len(self.rack_inlet_temperatures_c) != rack_count:
             raise ValueError("Provide one inlet temperature per rack.")
+
+        rack_temperatures = (
+            *self.rack_ambient_temperatures_c,
+            *self.rack_inlet_temperatures_c,
+        )
+        if not all(math.isfinite(value) for value in rack_temperatures):
+            raise ValueError("Rack temperatures must all be finite.")
 
         if self.server_vcpus <= 0 or self.server_memory_gb <= 0:
             raise ValueError("Server capacities must be positive.")
