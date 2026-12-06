@@ -1,0 +1,63 @@
+﻿# Python virtual environments
+.venv/
+venv/
+env/
+
+# Python cache and compiled files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Test and coverage artifacts
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDE and editor settings
+.vscode/
+.idea/
+*.swp
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Generated experiment outputs
+outputs/
+
+# Raw Azure source datasets
+data/raw/
+
+# Historical processed dataset
+data/processed/azure_workload_before_corrections.csv
+
+# Local backups
+backup_before_corrections/
+
+# Temporary files and archives
+*.tmp
+*.bak
+*.zip
+
+# Historical source snapshots and local backups
+src/*_before_*.py
+src/*.backup
+
+# One-off investigation scripts
+src/inspect_lookahead_attempt_*.py
+src/inspect_lookahead_choice_*.py
+src/trace_lookahead_feasibility.py
+src/trace_vm245_feasibility.py
+
+# One-time raw Azure dataset audit scripts
+src/audit_*.py
+
+# One-time look-ahead investigation scripts
+src/inspect_lookahead_attempt_*.py
+src/inspect_lookahead_choice_*.py
