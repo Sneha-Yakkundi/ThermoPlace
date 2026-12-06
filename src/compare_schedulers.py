@@ -4,7 +4,9 @@
 import argparse
 import math
 import json
+import warnings
 from pathlib import Path
+from dataclasses import asdict
 
 import pandas as pd
 
@@ -356,6 +358,70 @@ def run_first_fit(
 
 
 
+def validate_training_metadata(
+    q_table_file: Path,
+    infrastructure_config: InfrastructureConfig,
+) -> None:
+    """Validate saved training infrastructure against evaluation infrastructure."""
+
+    metadata_file = q_table_file.with_name(
+        f"{q_table_file.stem}_config.json"
+    )
+
+    if not metadata_file.is_file():
+        warnings.warn(
+            f"No training metadata found for {q_table_file.name}. "
+            "Infrastructure compatibility cannot be verified for this "
+            "older Q-table.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        return
+
+    try:
+        with metadata_file.open("r", encoding="utf-8") as file:
+            metadata = json.load(file)
+    except (json.JSONDecodeError, OSError) as exc:
+        raise ValueError(
+            f"Training metadata contains invalid JSON or cannot be read: "
+            f"{metadata_file}"
+        ) from exc
+
+    if not isinstance(metadata, dict) or metadata.get("schema_version") != 1:
+        raise ValueError(
+            f"Unsupported or invalid training metadata format: {metadata_file}"
+        )
+
+    saved_infrastructure = metadata.get("infrastructure")
+    if not isinstance(saved_infrastructure, dict):
+        raise ValueError(
+            "Training metadata must contain an infrastructure object."
+        )
+
+    saved_training = metadata.get("training")
+    if not isinstance(saved_training, dict):
+        raise ValueError(
+            "Training metadata must contain a training object."
+        )
+
+    current_infrastructure = json.loads(
+        json.dumps(asdict(infrastructure_config))
+    )
+
+    if saved_infrastructure != current_infrastructure:
+        differing_fields = sorted(
+            key
+            for key in set(saved_infrastructure) | set(current_infrastructure)
+            if saved_infrastructure.get(key) != current_infrastructure.get(key)
+        )
+        raise ValueError(
+            "Q-table infrastructure configuration is incompatible with "
+            "the current comparison configuration. Mismatched fields: "
+            + ", ".join(differing_fields)
+            + ". Retrain the policy using the comparison infrastructure."
+        )
+
+
 def load_trained_scheduler(
     q_table_file: Path = Q_TABLE_FILE,
     infrastructure_config: InfrastructureConfig | None = None,
@@ -383,6 +449,11 @@ def load_trained_scheduler(
         raise ValueError(
             "The saved Q-table must be a non-empty JSON object."
         )
+
+    validate_training_metadata(
+        q_table_file=q_table_file,
+        infrastructure_config=config,
+    )
 
     racks = build_racks(config)
     servers = flatten_servers(racks)

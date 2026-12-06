@@ -1,4 +1,5 @@
 import json
+from dataclasses import asdict
 
 import pytest
 
@@ -6,9 +7,24 @@ from src.compare_schedulers import load_trained_scheduler
 from src.infrastructure import InfrastructureConfig
 
 
-def write_q_table(tmp_path, content):
+def write_q_table(tmp_path, content, *, metadata=True):
     q_table_file = tmp_path / "q_table.json"
     q_table_file.write_text(content, encoding="utf-8")
+
+    if metadata:
+        metadata_file = tmp_path / "q_table_config.json"
+        metadata_content = {
+            "schema_version": 1,
+            "infrastructure": json.loads(
+                json.dumps(asdict(InfrastructureConfig()))
+            ),
+            "training": {},
+        }
+        metadata_file.write_text(
+            json.dumps(metadata_content),
+            encoding="utf-8",
+        )
+
     return q_table_file
 
 
@@ -121,4 +137,123 @@ def test_invalid_q_values_are_rejected(tmp_path, q_value):
     )
 
     with pytest.raises(ValueError, match="Invalid Q-value"):
+        load_trained_scheduler(q_table_file=q_table_file)
+
+def test_legacy_q_table_without_metadata_warns_and_loads(tmp_path):
+    q_table_file = write_q_table(
+        tmp_path,
+        json.dumps(valid_q_table()),
+        metadata=False,
+    )
+
+    with pytest.warns(RuntimeWarning, match="compatibility cannot be verified"):
+        scheduler = load_trained_scheduler(
+            q_table_file=q_table_file,
+            infrastructure_config=InfrastructureConfig(),
+        )
+
+    assert len(scheduler.q_table) == 1
+
+
+def test_mismatched_thermal_threshold_is_rejected(tmp_path):
+    q_table_file = write_q_table(
+        tmp_path,
+        json.dumps(valid_q_table()),
+    )
+
+    incompatible_config = InfrastructureConfig(
+        warm_threshold_c=30.0,
+    )
+
+    with pytest.raises(ValueError, match="warm_threshold_c"):
+        load_trained_scheduler(
+            q_table_file=q_table_file,
+            infrastructure_config=incompatible_config,
+        )
+
+
+def test_mismatched_rack_distribution_is_rejected(tmp_path):
+    q_table_file = write_q_table(
+        tmp_path,
+        json.dumps(valid_q_table()),
+    )
+
+    incompatible_config = InfrastructureConfig(
+        servers_per_rack=(4, 6),
+    )
+
+    with pytest.raises(ValueError, match="servers_per_rack"):
+        load_trained_scheduler(
+            q_table_file=q_table_file,
+            infrastructure_config=incompatible_config,
+        )
+
+
+def test_malformed_training_metadata_is_rejected(tmp_path):
+    q_table_file = write_q_table(
+        tmp_path,
+        json.dumps(valid_q_table()),
+    )
+    metadata_file = tmp_path / "q_table_config.json"
+    metadata_file.write_text("{invalid json", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Training metadata contains invalid JSON"):
+        load_trained_scheduler(q_table_file=q_table_file)
+
+
+def test_unsupported_training_metadata_schema_is_rejected(tmp_path):
+    q_table_file = write_q_table(
+        tmp_path,
+        json.dumps(valid_q_table()),
+    )
+    metadata_file = tmp_path / "q_table_config.json"
+    metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+    metadata["schema_version"] = 99
+    metadata_file.write_text(json.dumps(metadata), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Unsupported or invalid training metadata"):
+        load_trained_scheduler(q_table_file=q_table_file)
+
+
+def test_missing_infrastructure_metadata_is_rejected(tmp_path):
+    q_table_file = write_q_table(
+        tmp_path,
+        json.dumps(valid_q_table()),
+    )
+    metadata_file = tmp_path / "q_table_config.json"
+    metadata_file.write_text(
+        json.dumps({"schema_version": 1, "training": {}}),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="must contain an infrastructure object"):
+        load_trained_scheduler(q_table_file=q_table_file)
+
+
+def test_missing_training_metadata_is_rejected(tmp_path):
+    q_table_file = write_q_table(
+        tmp_path,
+        json.dumps(valid_q_table()),
+    )
+    metadata_file = tmp_path / "q_table_config.json"
+    metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+    del metadata["training"]
+    metadata_file.write_text(json.dumps(metadata), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="must contain a training object"):
+        load_trained_scheduler(q_table_file=q_table_file)
+
+
+@pytest.mark.parametrize("training_value", [None, [], "invalid"])
+def test_non_object_training_metadata_is_rejected(tmp_path, training_value):
+    q_table_file = write_q_table(
+        tmp_path,
+        json.dumps(valid_q_table()),
+    )
+    metadata_file = tmp_path / "q_table_config.json"
+    metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+    metadata["training"] = training_value
+    metadata_file.write_text(json.dumps(metadata), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="must contain a training object"):
         load_trained_scheduler(q_table_file=q_table_file)

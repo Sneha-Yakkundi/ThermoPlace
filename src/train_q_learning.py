@@ -5,6 +5,7 @@ import argparse
 import json
 import math
 import random
+from dataclasses import asdict
 from pathlib import Path
 
 import pandas as pd
@@ -558,6 +559,30 @@ def main(
     with open(q_table_file, "w", encoding="utf-8") as file:
         json.dump(serializable_q_table, file, indent=4)
 
+    # Save the exact infrastructure and training configuration.
+    metadata_file = output_dir / "q_learning_table_config.json"
+    training_metadata = {
+        "schema_version": 1,
+        "infrastructure": asdict(infrastructure_config),
+        "training": {
+            "vm_count": len(original_vms),
+            "episodes": episodes,
+            "seed": seed,
+            "learning_rate": learning_rate,
+            "discount_factor": discount_factor,
+            "initial_epsilon": initial_epsilon,
+            "minimum_epsilon": min_epsilon,
+            "epsilon_decay": epsilon_decay,
+            "temperature_weight": temperature_weight,
+            "utilization_weight": utilization_weight,
+            "balance_weight": balance_weight,
+            "fragmentation_weight": fragmentation_weight,
+        },
+    }
+
+    with metadata_file.open("w", encoding="utf-8") as file:
+        json.dump(training_metadata, file, indent=4)
+
     # Evaluate the learned policy without exploration.
     evaluation = evaluate_scheduler(
         scheduler,
@@ -580,6 +605,7 @@ def main(
 
     print("\n=== Saved files ===")
     print(f"Q-table: {q_table_file}")
+    print(f"Training configuration: {metadata_file}")
     print(f"Training history: {history_file}")
 
 
