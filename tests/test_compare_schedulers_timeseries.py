@@ -6,9 +6,11 @@ import pytest
 from src.compare_schedulers_timeseries import (
     build_infrastructure_config,
     load_trained_scheduler,
+    take_snapshot,
     validate_comparison_parameters,
 )
 from src.infrastructure import InfrastructureConfig
+from src.models import Rack, Server, ServerPowerState, VM
 
 
 def write_q_table(tmp_path, content):
@@ -180,3 +182,150 @@ def test_valid_comparison_parameters():
         seed=42,
         pue=1.5,
     )
+
+def test_snapshot_captures_multiple_racks_and_server_details():
+    vm = VM(
+        vm_id="vm-001",
+        vcpus=4,
+        memory_gb=8,
+        cpu_utilization=50,
+    )
+
+    server1 = Server(
+        server_id="server-01",
+        rack_id="rack-01",
+        total_vcpus=8,
+        total_memory_gb=32,
+        ambient_temperature_c=24,
+        temperature_c=30,
+        vms=[vm],
+        power_state=ServerPowerState.ACTIVE,
+    )
+
+    server2 = Server(
+        server_id="server-02",
+        rack_id="rack-01",
+        total_vcpus=8,
+        total_memory_gb=32,
+        ambient_temperature_c=24,
+        temperature_c=25,
+    )
+
+    server3 = Server(
+        server_id="server-03",
+        rack_id="rack-02",
+        total_vcpus=8,
+        total_memory_gb=32,
+        ambient_temperature_c=27,
+        temperature_c=34,
+    )
+
+    rack1 = Rack(
+        rack_id="rack-01",
+        ambient_temperature_c=24,
+        inlet_temperature_c=25,
+    )
+    rack1.add_server(server1)
+    rack1.add_server(server2)
+
+    rack2 = Rack(
+        rack_id="rack-02",
+        ambient_temperature_c=27,
+        inlet_temperature_c=29,
+    )
+    rack2.add_server(server3)
+
+    snapshot = take_snapshot(
+        scheduler_name="First-Fit",
+        timestamp=300,
+        servers=[server1, server2, server3],
+        racks=[rack1, rack2],
+        active_vm_count=1,
+        placed_vm_count=1,
+        hotspot_threshold_c=34,
+    )
+
+    assert snapshot["scheduler"] == "First-Fit"
+    assert snapshot["timestamp_seconds"] == 300
+
+    assert len(snapshot["rack_states"]) == 2
+
+    first_rack = snapshot["rack_states"][0]
+    assert first_rack["rack_id"] == "rack-01"
+    assert first_rack["ambient_temperature_c"] == 24
+    assert first_rack["inlet_temperature_c"] == 25
+    assert len(first_rack["servers"]) == 2
+
+    first_server = first_rack["servers"][0]
+    assert first_server["server_id"] == "server-01"
+    assert first_server["temperature_c"] == 30
+    assert first_server["thermal_zone"] == "warm"
+    assert first_server["power_state"] == "active"
+    assert first_server["allocated_vcpus"] == 4
+    assert first_server["total_vcpus"] == 8
+    assert first_server["allocated_memory_gb"] == 8
+    assert first_server["total_memory_gb"] == 32
+
+    assert first_server["cpu_utilization_percent"] == 25
+    assert first_server["memory_utilization_percent"] == 25
+
+    assert first_server["vms"] == [
+        {
+            "vm_id": "vm-001",
+            "vcpus": 4,
+            "memory_gb": 8,
+            "cpu_utilization": 50,
+        }
+    ]
+
+    # Empty servers must also be represented.
+    empty_server = first_rack["servers"][1]
+    assert empty_server["server_id"] == "server-02"
+    assert empty_server["vms"] == []
+    assert empty_server["allocated_vcpus"] == 0
+
+    second_rack = snapshot["rack_states"][1]
+    assert second_rack["rack_id"] == "rack-02"
+    assert second_rack["servers"][0]["thermal_zone"] == "hot"
+
+    assert snapshot["hotspot_server_readings"] == 1
+
+
+def test_snapshot_preserves_existing_aggregate_metrics():
+    server = Server(
+        server_id="server-01",
+        rack_id="rack-01",
+        total_vcpus=8,
+        total_memory_gb=32,
+        temperature_c=25,
+    )
+
+    rack = Rack(
+        rack_id="rack-01",
+        ambient_temperature_c=24,
+        inlet_temperature_c=25,
+    )
+    rack.add_server(server)
+
+    snapshot = take_snapshot(
+        scheduler_name="Q-Learning",
+        timestamp=600,
+        servers=[server],
+        racks=[rack],
+        active_vm_count=0,
+        placed_vm_count=0,
+        hotspot_threshold_c=35,
+    )
+
+    assert snapshot["scheduler"] == "Q-Learning"
+    assert snapshot["active_vms"] == 0
+    assert snapshot["placed_vms_cumulative"] == 0
+    assert snapshot["average_cpu_utilization_percent"] == 0
+    assert snapshot["maximum_cpu_utilization_percent"] == 0
+    assert snapshot["average_memory_utilization_percent"] == 0
+    assert snapshot["maximum_memory_utilization_percent"] == 0
+    assert snapshot["average_temperature_c"] == 25
+    assert snapshot["maximum_temperature_c"] == 25
+    assert snapshot["used_servers"] == 0
+    assert snapshot["hotspot_server_readings"] == 0
+    assert len(snapshot["rack_states"][0]["servers"]) == 1

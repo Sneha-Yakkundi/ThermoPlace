@@ -74,23 +74,52 @@ def build_infrastructure_config(
     rack_count=DEFAULT_RACK_COUNT,
     server_vcpus=32,
     server_memory_gb=128.0,
+    ambient_temperatures=None,
+    inlet_temperatures=None,
+    warm_threshold=28.0,
+    hot_threshold=32.0,
+    hotspot_threshold=35.0,
+    server_heat_gain=0.12,
+    server_cooling_rate=0.08,
+    rack_heat_gain=0.02,
+    rack_cooling_rate=0.08,
+    thermal_step_minutes=5.0,
 ):
-    """Build infrastructure using the same thermal settings as training."""
+    """Build infrastructure using configurable thermal settings."""
 
     servers_per_rack = distribute_servers(
         server_count,
         rack_count,
     )
 
-    ambient_temperatures = tuple(
-        (24.0, 30.0)[index] if index < 2 else 25.0
-        for index in range(rack_count)
-    )
+    default_ambient = (24.0, 30.0)
+    default_inlet = (25.0, 32.0)
 
-    inlet_temperatures = tuple(
-        (25.0, 32.0)[index] if index < 2 else 25.0
-        for index in range(rack_count)
-    )
+    if ambient_temperatures is None:
+        ambient_temperatures = tuple(
+            default_ambient[index] if index < 2 else 25.0
+            for index in range(rack_count)
+        )
+    else:
+        ambient_temperatures = tuple(ambient_temperatures)
+
+    if inlet_temperatures is None:
+        inlet_temperatures = tuple(
+            default_inlet[index] if index < 2 else 25.0
+            for index in range(rack_count)
+        )
+    else:
+        inlet_temperatures = tuple(inlet_temperatures)
+
+    if len(ambient_temperatures) != rack_count:
+        raise ValueError(
+            "Provide exactly one ambient temperature per rack."
+        )
+
+    if len(inlet_temperatures) != rack_count:
+        raise ValueError(
+            "Provide exactly one inlet temperature per rack."
+        )
 
     return InfrastructureConfig(
         servers_per_rack=servers_per_rack,
@@ -98,14 +127,14 @@ def build_infrastructure_config(
         server_memory_gb=server_memory_gb,
         rack_ambient_temperatures_c=ambient_temperatures,
         rack_inlet_temperatures_c=inlet_temperatures,
-        warm_threshold_c=TRAINING_INFRASTRUCTURE_CONFIG.warm_threshold_c,
-        hot_threshold_c=TRAINING_INFRASTRUCTURE_CONFIG.hot_threshold_c,
-        hotspot_threshold_c=TRAINING_INFRASTRUCTURE_CONFIG.hotspot_threshold_c,
-        server_heat_gain_c=TRAINING_INFRASTRUCTURE_CONFIG.server_heat_gain_c,
-        server_cooling_rate=TRAINING_INFRASTRUCTURE_CONFIG.server_cooling_rate,
-        rack_heat_gain_c=TRAINING_INFRASTRUCTURE_CONFIG.rack_heat_gain_c,
-        rack_cooling_rate=TRAINING_INFRASTRUCTURE_CONFIG.rack_cooling_rate,
-        thermal_step_minutes=TRAINING_INFRASTRUCTURE_CONFIG.thermal_step_minutes,
+        warm_threshold_c=warm_threshold,
+        hot_threshold_c=hot_threshold,
+        hotspot_threshold_c=hotspot_threshold,
+        server_heat_gain_c=server_heat_gain,
+        server_cooling_rate=server_cooling_rate,
+        rack_heat_gain_c=rack_heat_gain,
+        rack_cooling_rate=rack_cooling_rate,
+        thermal_step_minutes=thermal_step_minutes,
     )
 
 
@@ -269,6 +298,7 @@ def calculate_interval_energy(servers, interval_minutes):
     return total_energy
 
 
+
 def take_snapshot(
     scheduler_name,
     timestamp,
@@ -278,33 +308,57 @@ def take_snapshot(
     placed_vm_count,
     hotspot_threshold_c,
 ):
-    """Record server, rack, temperature and resource measurements."""
+    """Capture aggregate metrics and detailed rack/server state."""
 
-    cpu_values = [
-        server.cpu_utilization for server in servers
-    ]
+    cpu_values = [server.cpu_utilization for server in servers]
+    memory_values = [server.memory_utilization for server in servers]
+    temperatures = [server.temperature_c for server in servers]
+    rack_temperatures = [rack.inlet_temperature_c for rack in racks]
 
-    memory_values = [
-        server.memory_utilization for server in servers
-    ]
-
-    temperatures = [
-        server.temperature_c for server in servers
-    ]
-
-    rack_temperatures = [
-        rack.inlet_temperature_c for rack in racks
-    ]
-
-    used_servers = sum(
-        bool(server.vms) for server in servers
-    )
+    used_servers = sum(bool(server.vms) for server in servers)
 
     hotspot_servers = [
         server.server_id
         for server in servers
         if server.temperature_c >= hotspot_threshold_c
     ]
+
+    rack_states = []
+
+    for rack in racks:
+        server_states = []
+
+        for server in rack.servers:
+            server_states.append({
+                "server_id": server.server_id,
+                "temperature_c": server.temperature_c,
+                "thermal_zone": server.thermal_zone,
+                "power_state": getattr(
+                    server.power_state, "value", str(server.power_state)
+                ),
+                "cpu_utilization_percent": server.cpu_utilization,
+                "memory_utilization_percent": server.memory_utilization,
+                "allocated_vcpus": server.allocated_vcpus,
+                "total_vcpus": server.total_vcpus,
+                "allocated_memory_gb": server.allocated_memory_gb,
+                "total_memory_gb": server.total_memory_gb,
+                "vms": [
+                    {
+                        "vm_id": vm.vm_id,
+                        "vcpus": vm.vcpus,
+                        "memory_gb": vm.memory_gb,
+                        "cpu_utilization": vm.cpu_utilization,
+                    }
+                    for vm in server.vms
+                ],
+            })
+
+        rack_states.append({
+            "rack_id": rack.rack_id,
+            "ambient_temperature_c": rack.ambient_temperature_c,
+            "inlet_temperature_c": rack.inlet_temperature_c,
+            "servers": server_states,
+        })
 
     return {
         "scheduler": scheduler_name,
@@ -317,9 +371,7 @@ def take_snapshot(
             sum(memory_values) / len(memory_values)
         ),
         "maximum_memory_utilization_percent": max(memory_values),
-        "average_temperature_c": (
-            sum(temperatures) / len(temperatures)
-        ),
+        "average_temperature_c": sum(temperatures) / len(temperatures),
         "maximum_temperature_c": max(temperatures),
         "average_rack_inlet_temperature_c": (
             sum(rack_temperatures) / len(rack_temperatures)
@@ -327,6 +379,7 @@ def take_snapshot(
         "maximum_rack_inlet_temperature_c": max(rack_temperatures),
         "used_servers": used_servers,
         "hotspot_server_readings": len(hotspot_servers),
+        "rack_states": rack_states,
     }
 
 
@@ -357,6 +410,14 @@ def run_temporal_simulation(
     placed_vm_ids = set()
 
     rejected_attempts = 0
+
+    # Q-Learning policy coverage diagnostics.
+    q_learning_placement_decisions = 0
+    q_learning_feasible_candidate_actions = 0
+    q_learning_candidates_with_learned_q_values = 0
+    q_learning_decisions_with_any_learned_candidate = 0
+    q_learning_selected_actions_with_learned_q_values = 0
+
     interval_energy_readings = []
     snapshot_records = []
 
@@ -409,12 +470,59 @@ def run_temporal_simulation(
 
             elif scheduler_name == "Q-Learning":
 
+                q_learning_placement_decisions += 1
+
+                feasible_candidates = [
+                    server for server in servers
+                    if server.can_host(vm)
+                ]
+
+                learned_candidates = []
+
+                for candidate_server in feasible_candidates:
+                    candidate_state = scheduler.state(
+                        vm,
+                        servers,
+                        racks,
+                        candidate_server=candidate_server,
+                    )
+
+                    q_learning_feasible_candidate_actions += 1
+
+                    state_values = scheduler.q_table.get(
+                        candidate_state,
+                        {},
+                    )
+
+                    if candidate_server.server_id in state_values:
+                        learned_candidates.append(candidate_server.server_id)
+                        q_learning_candidates_with_learned_q_values += 1
+
+                if learned_candidates:
+                    q_learning_decisions_with_any_learned_candidate += 1
+
                 selected_server = scheduler.choose_server(
                     vm,
                     servers,
                     explore=False,
                     racks=racks,
                 )
+
+                if selected_server is not None:
+                    selected_state = scheduler.state(
+                        vm,
+                        servers,
+                        racks,
+                        candidate_server=selected_server,
+                    )
+
+                    selected_state_values = scheduler.q_table.get(
+                        selected_state,
+                        {},
+                    )
+
+                    if selected_server.server_id in selected_state_values:
+                        q_learning_selected_actions_with_learned_q_values += 1
 
             else:
                 raise ValueError(
@@ -535,6 +643,17 @@ def run_temporal_simulation(
         "placed_vms": placed_vms,
         "unplaced_vms": total_vms - placed_vms,
         "rejected_attempts": rejected_attempts,
+        "q_learning_placement_decisions": q_learning_placement_decisions,
+        "q_learning_feasible_candidate_actions": q_learning_feasible_candidate_actions,
+        "q_learning_candidates_with_learned_q_values": q_learning_candidates_with_learned_q_values,
+        "q_learning_decisions_with_any_learned_candidate": q_learning_decisions_with_any_learned_candidate,
+        "q_learning_decisions_without_learned_candidates": (
+            q_learning_placement_decisions
+            - q_learning_decisions_with_any_learned_candidate
+        ),
+        "q_learning_selected_actions_with_learned_q_values": (
+            q_learning_selected_actions_with_learned_q_values
+        ),
         "placement_success_percent": (
             100.0 * placed_vms / total_vms
             if total_vms else 0.0
@@ -606,6 +725,28 @@ def parse_arguments(argv=None):
     parser.add_argument("--server-vcpus", type=int, default=32)
     parser.add_argument("--server-memory", type=float, default=128.0)
 
+        # Thermal configuration
+    parser.add_argument(
+        "--ambient-temperatures",
+        type=float,
+        nargs="+",
+        default=None,
+    )
+    parser.add_argument(
+        "--inlet-temperatures",
+        type=float,
+        nargs="+",
+        default=None,
+    )
+    parser.add_argument("--warm-threshold", type=float, default=28.0)
+    parser.add_argument("--hot-threshold", type=float, default=32.0)
+    parser.add_argument("--hotspot-threshold", type=float, default=35.0)
+    parser.add_argument("--server-heat-gain", type=float, default=0.12)
+    parser.add_argument("--server-cooling-rate", type=float, default=0.08)
+    parser.add_argument("--rack-heat-gain", type=float, default=0.02)
+    parser.add_argument("--rack-cooling-rate", type=float, default=0.08)
+    parser.add_argument("--thermal-step-minutes", type=float, default=5.0)
+
     # Evaluation
     parser.add_argument("--pue", type=float, default=PUE)
     parser.add_argument("--seed", type=int, default=42)
@@ -635,6 +776,16 @@ def build_cli_configs(args):
         rack_count=args.racks,
         server_vcpus=args.server_vcpus,
         server_memory_gb=args.server_memory,
+        ambient_temperatures=args.ambient_temperatures,
+        inlet_temperatures=args.inlet_temperatures,
+        warm_threshold=args.warm_threshold,
+        hot_threshold=args.hot_threshold,
+        hotspot_threshold=args.hotspot_threshold,
+        server_heat_gain=args.server_heat_gain,
+        server_cooling_rate=args.server_cooling_rate,
+        rack_heat_gain=args.rack_heat_gain,
+        rack_cooling_rate=args.rack_cooling_rate,
+        thermal_step_minutes=args.thermal_step_minutes,
     )
 
 
@@ -792,6 +943,18 @@ def main(
 
     timeseries_df.to_csv(timeseries_file, index=False)
 
+        # Save detailed rack, server, and VM state for dashboard visualization.
+    detailed_snapshot_file = timeseries_file.with_name(
+        f"{timeseries_file.stem}_details.json"
+    )
+
+    with detailed_snapshot_file.open("w", encoding="utf-8") as file:
+        json.dump(
+            first_fit_series + q_learning_series,
+            file,
+            indent=2,
+        )
+
     display_columns = [
         "scheduler",
         "placed_vms",
@@ -820,6 +983,7 @@ def main(
     print("\n=== Output files saved ===")
     print(f"Comparison results: {result_file}")
     print(f"Timestamp measurements: {timeseries_file}")
+    print(f"Detailed snapshots: {detailed_snapshot_file}")
 
     print("\nNote:")
     print(

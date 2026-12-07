@@ -94,11 +94,17 @@ ThermoPlace/
 │   ├── compare_schedulers.py
 │   ├── train_q_learning_timeseries.py
 │   ├── compare_schedulers_timeseries.py
+│   ├── dashboard_runner.py
 │   └── ...
+├── scripts/
+│   └── plot_multiseed_results.py
 ├── tests/
+├── outputs/
+│   └── ... (generated experiment results)
 ├── .github/
 │   └── workflows/
 │       └── tests.yml
+├── app.py
 ├── .gitignore
 ├── pytest.ini
 ├── requirements.txt
@@ -136,6 +142,19 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
+## Streamlit Dashboard
+
+Launch the interactive dashboard from the project root:
+
+```powershell
+python -m streamlit run app.py
+```
+
+Streamlit opens the dashboard in your browser. The dashboard provides controls for configuring and running experiments, including workload, infrastructure, thermal settings, Q-Learning training parameters, PUE, and random seed.
+
+Each dashboard experiment is saved in its own output directory so that results from separate runs can be kept distinct.
+
+To stop the dashboard, press `Ctrl+C` in the terminal.
 ## Running Tests
 
 Run the complete test suite from the project root:
@@ -233,7 +252,7 @@ Other configurable parameters include:
 - Ambient and inlet temperatures.
 - Thermal thresholds and heating/cooling rates.
 - Q-Learning learning rate, discount factor, and exploration settings.
-- Reward weights.
+- Reward weights are defined by the QLearningConfig defaults and recorded in experiment metadata. They are not currently exposed as CLI or dashboard inputs.
 - PUE and output file locations.
 
 For the chronological workflow, timestamp ranges can also be configured.

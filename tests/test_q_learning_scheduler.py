@@ -355,7 +355,7 @@ def test_equal_temperature_rise_at_different_absolute_temperatures():
     assert state_a[6] != state_b[6]
     assert state_a[7] != state_b[7]
 
-    # Reward is not updated for absolute temperature yet.
+    # Absolute temperature affects reward even when temperature rise is equal.
     assert reward_a > reward_b
 
 def test_different_candidate_server_temperatures_produce_different_states():

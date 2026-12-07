@@ -496,11 +496,23 @@ def parse_arguments(argv=None):
     parser.add_argument("--start-timestamp", type=int, default=START_TIMESTAMP)
     parser.add_argument("--end-timestamp", type=int, default=END_TIMESTAMP)
 
-    # Infrastructure
+        # Infrastructure
     parser.add_argument("--servers", type=int, default=10)
     parser.add_argument("--racks", type=int, default=2)
     parser.add_argument("--server-vcpus", type=int, default=32)
     parser.add_argument("--server-memory", type=float, default=128.0)
+
+    # Thermal configuration
+    parser.add_argument("--ambient-temperatures", type=float, nargs="+", default=None)
+    parser.add_argument("--inlet-temperatures", type=float, nargs="+", default=None)
+    parser.add_argument("--warm-threshold", type=float, default=28.0)
+    parser.add_argument("--hot-threshold", type=float, default=32.0)
+    parser.add_argument("--hotspot-threshold", type=float, default=35.0)
+    parser.add_argument("--server-heat-gain", type=float, default=0.12)
+    parser.add_argument("--server-cooling-rate", type=float, default=0.08)
+    parser.add_argument("--rack-heat-gain", type=float, default=0.02)
+    parser.add_argument("--rack-cooling-rate", type=float, default=0.08)
+    parser.add_argument("--thermal-step-minutes", type=float, default=5.0)
 
     # Q-Learning
     parser.add_argument("--episodes", type=int, default=EPISODES)
@@ -516,35 +528,7 @@ def parse_arguments(argv=None):
 
     return parser.parse_args(argv)
 
-def build_cli_configs(args):
-    """Build workload and infrastructure settings from CLI arguments."""
 
-    servers_per_rack = distribute_servers(
-        args.servers,
-        args.racks,
-    )
-
-    # Preserve the existing experimental temperatures for the first
-    # two racks. Additional racks use neutral 25 C defaults.
-    ambient_temperatures = tuple(
-        (24.0, 30.0)[index] if index < 2 else 25.0
-        for index in range(args.racks)
-    )
-
-    inlet_temperatures = tuple(
-        (25.0, 32.0)[index] if index < 2 else 25.0
-        for index in range(args.racks)
-    )
-
-    infra_config = InfrastructureConfig(
-        servers_per_rack=servers_per_rack,
-        server_vcpus=args.server_vcpus,
-        server_memory_gb=args.server_memory,
-        rack_ambient_temperatures_c=ambient_temperatures,
-        rack_inlet_temperatures_c=inlet_temperatures,
-    )
-
-    return infra_config
 
 def main(
     max_vms=VM_LIMIT,
@@ -678,13 +662,65 @@ def main(
 
     return history
 
+def build_cli_configs(args):
+    """Build workload and infrastructure settings from CLI arguments."""
+
+    servers_per_rack = distribute_servers(args.servers, args.racks)
+
+    default_ambient = (24.0, 30.0)
+    default_inlet = (25.0, 32.0)
+
+    ambient_temperatures = (
+        tuple(args.ambient_temperatures)
+        if args.ambient_temperatures is not None
+        else tuple(
+            default_ambient[index] if index < 2 else 25.0
+            for index in range(args.racks)
+        )
+    )
+
+    inlet_temperatures = (
+        tuple(args.inlet_temperatures)
+        if args.inlet_temperatures is not None
+        else tuple(
+            default_inlet[index] if index < 2 else 25.0
+            for index in range(args.racks)
+        )
+    )
+
+    if len(ambient_temperatures) != args.racks:
+        raise ValueError(
+            "Provide exactly one ambient temperature per rack."
+        )
+
+    if len(inlet_temperatures) != args.racks:
+        raise ValueError(
+            "Provide exactly one inlet temperature per rack."
+        )
+
+    return InfrastructureConfig(
+        servers_per_rack=servers_per_rack,
+        server_vcpus=args.server_vcpus,
+        server_memory_gb=args.server_memory,
+        warm_threshold_c=args.warm_threshold,
+        hot_threshold_c=args.hot_threshold,
+        hotspot_threshold_c=args.hotspot_threshold,
+        server_heat_gain_c=args.server_heat_gain,
+        server_cooling_rate=args.server_cooling_rate,
+        rack_heat_gain_c=args.rack_heat_gain,
+        rack_cooling_rate=args.rack_cooling_rate,
+        thermal_step_minutes=args.thermal_step_minutes,
+        rack_ambient_temperatures_c=ambient_temperatures,
+        rack_inlet_temperatures_c=inlet_temperatures,
+    )
+
 def main_from_cli():
-    """Run temporal training using command-line configuration."""
+    """Run temporal Q-learning training using command-line arguments."""
 
     args = parse_arguments()
-    infra_config = build_cli_configs(args)
+    infrastructure_config = build_cli_configs(args)
 
-    return main(
+    main(
         max_vms=args.vms,
         start_timestamp=args.start_timestamp,
         end_timestamp=args.end_timestamp,
@@ -695,8 +731,8 @@ def main_from_cli():
         min_epsilon=args.min_epsilon,
         epsilon_decay=args.epsilon_decay,
         seed=args.seed,
-        infrastructure_config=infra_config,
         output_dir=args.output_dir,
+        infrastructure_config=infrastructure_config,
     )
 
 if __name__ == "__main__":

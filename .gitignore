@@ -62,3 +62,6 @@ src/audit_*.py
 # One-time look-ahead investigation scripts
 src/inspect_lookahead_attempt_*.py
 src/inspect_lookahead_choice_*.py
+
+# Local dashboard backup
+/app_before_configurable_dashboard.py
